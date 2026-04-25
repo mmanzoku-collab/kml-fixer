@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KML修正ツール — ハザードマップ用</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+    background: #f5f5f2;
+    color: #1a1a1a;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 2px 24px rgba(0,0,0,0.08);
+    padding: 2.5rem;
+    width: 100%;
+    max-width: 560px;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: #888;
+    margin-bottom: 2rem;
+  }
+  #drop-area {
+    border: 2px dashed #ccc;
+    border-radius: 12px;
+    padding: 2.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  #drop-area:hover, #drop-area.dragover {
+    border-color: #4a90e2;
+    background: #f0f6ff;
+  }
+  #drop-area .icon { font-size: 36px; margin-bottom: 8px; }
+  #drop-area .label { font-size: 15px; font-weight: 500; margin-bottom: 4px; }
+  #drop-area .hint { font-size: 12px; color: #999; }
+  #status {
+    display: none;
+    margin-top: 1.5rem;
+    background: #f8f8f5;
+    border-radius: 12px;
+    padding: 1.25rem;
+  }
+  .meta { font-size: 13px; color: #666; margin-bottom: 2px; }
+  .val { font-size: 15px; font-weight: 600; margin-bottom: 1rem; }
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 1rem;
+  }
+  .stat {
+    background: #fff;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    border: 1px solid #eee;
+  }
+  .stat-label { font-size: 11px; color: #999; margin-bottom: 2px; }
+  .stat-val { font-size: 20px; font-weight: 600; }
+  textarea {
+    width: 100%;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 8px;
+    resize: vertical;
+    background: #fff;
+    color: #1a1a1a;
+    margin-bottom: 8px;
+  }
+  button {
+    width: 100%;
+    padding: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-primary {
+    background: #4a90e2;
+    color: #fff;
+    margin-bottom: 8px;
+  }
+  .btn-primary:hover { background: #357abd; }
+  .btn-secondary {
+    background: #f0f0ec;
+    color: #333;
+  }
+  .btn-secondary:hover { background: #e0e0da; }
+  .copy-msg {
+    text-align: center;
+    font-size: 13px;
+    color: #4caf50;
+    margin-top: 6px;
+    height: 18px;
+  }
+  .how-to {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    background: #fff;
+    border-radius: 8px;
+    border: 1px solid #eee;
+    font-size: 12px;
+    color: #666;
+    line-height: 1.7;
+  }
+  .how-to strong { color: #333; }
+  #error {
+    display: none;
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    background: #fff0f0;
+    border: 1px solid #ffcccc;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #c00;
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>KML修正ツール</h1>
+  <p class="subtitle">国土地理院 重ねるハザードマップ用</p>
+
+  <div id="drop-area"
+    onclick="document.getElementById('file-input').click()"
+    ondragover="dragOver(event)"
+    ondragleave="dragLeave(event)"
+    ondrop="handleDrop(event)">
+    <div class="icon">📂</div>
+    <div class="label">KMLファイルをドロップ</div>
+    <div class="hint">またはクリックして選択</div>
+    <input type="file" id="file-input" accept=".kml" style="display:none;" onchange="loadFile(this.files[0])">
+  </div>
+
+  <div id="error"></div>
+
+  <div id="status">
+    <div class="meta">ファイル名</div>
+    <div class="val" id="fname"></div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">Placemark数</div>
+        <div class="stat-val" id="count"></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">修正内容</div>
+        <div class="stat-val" style="font-size:13px; color:#4a90e2;">スタイル除去</div>
+      </div>
+    </div>
+    <textarea id="output" rows="8" readonly></textarea>
+    <button class="btn-primary" onclick="tryDownload()">修正済みKMLをダウンロード</button>
+    <button class="btn-secondary" onclick="copyAll()">コピー（ダウンロードできない場合）</button>
+    <div class="copy-msg" id="copy-msg"></div>
+    <div class="how-to">
+      <strong>コピーした場合の保存方法：</strong><br>
+      メモ帳を開く → 貼り付け → 「名前を付けて保存」<br>
+      ファイル名: <strong>修正済.kml</strong>　文字コード: <strong>UTF-8</strong>
+    </div>
+  </div>
+</div>
+
+<script>
+let fixedKml = '';
+let fixedName = '';
+
+function dragOver(e) {
+  e.preventDefault();
+  document.getElementById('drop-area').classList.add('dragover');
+}
+function dragLeave(e) {
+  document.getElementById('drop-area').classList.remove('dragover');
+}
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-area').classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+}
+
+function loadFile(file) {
+  document.getElementById('error').style.display = 'none';
+  document.getElementById('status').style.display = 'none';
+  if (!file.name.toLowerCase().endsWith('.kml')) {
+    showError('KMLファイル（.kml）を選択してください。');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const result = fixKml(e.target.result);
+      fixedKml = result.kml;
+      fixedName = file.name.replace(/\.kml$/i, '_修正済.kml');
+      document.getElementById('fname').textContent = file.name;
+      document.getElementById('count').textContent = result.count + '件';
+      document.getElementById('output').value = result.kml;
+      document.getElementById('status').style.display = 'block';
+    } catch(err) {
+      showError('エラー: ' + err.message);
+    }
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function fixKml(content) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(content, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('XMLの形式が正しくありません');
+  const placemarks = doc.querySelectorAll('Placemark');
+  if (placemarks.length === 0) throw new Error('Placemarkが見つかりません');
+  placemarks.forEach(pm => {
+    const s = pm.querySelector('styleUrl');
+    if (s) s.parentNode.removeChild(s);
+  });
+  doc.querySelectorAll('Style, StyleMap').forEach(s => s.parentNode.removeChild(s));
+  const kml = new XMLSerializer().serializeToString(doc);
+  return { kml, count: placemarks.length };
+}
+
+function tryDownload() {
+  if (!fixedKml) return;
+  try {
+    const blob = new Blob([fixedKml], { type: 'application/vnd.google-earth.kml+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fixedName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch(e) {
+    showError('ダウンロードに失敗しました。「コピー」ボタンをお使いください。');
+  }
+}
+
+function copyAll() {
+  const ta = document.getElementById('output');
+  ta.select();
+  document.execCommand('copy');
+  const msg = document.getElementById('copy-msg');
+  msg.textContent = 'コピーしました！';
+  setTimeout(() => msg.textContent = '', 2000);
+}
+
+function showError(msg) {
+  const el = document.getElementById('error');
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+</script>
+</body>
+</html>
